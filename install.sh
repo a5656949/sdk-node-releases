@@ -510,7 +510,10 @@ validate_install_request() {
 # guard_conflicts aborts BEFORE any mutation when another node deployment
 # (upstream systemd service, fork/upstream container, mounted config dir,
 # occupied health port) would end up running side-by-side with this install.
+# $1 = allow_own (1): our own active sdk-node.service may hold the health
+# port (reinstall/upgrade path); foreign conflicts are still fatal.
 guard_conflicts() {
+    local allow_own="${1:-0}"
     local hits=()
     if systemctl is-active xboard-node.service >/dev/null 2>&1; then
         hits+=("upstream systemd service xboard-node.service is active")
@@ -542,7 +545,11 @@ guard_conflicts() {
     fi
     if [ "$HEALTH_ENABLED" -eq 1 ] && command -v ss >/dev/null 2>&1; then
         if ss -ltnH "sport = :${HEALTH_PORT}" 2>/dev/null | grep -q .; then
-            hits+=("health port ${HEALTH_PORT} is already listening")
+            if [ "$allow_own" -eq 1 ] && systemctl is-active "$SERVICE_NAME" >/dev/null 2>&1; then
+                log_info "Health port ${HEALTH_PORT} is held by our own ${SERVICE_NAME}; continuing"
+            else
+                hits+=("health port ${HEALTH_PORT} is already listening")
+            fi
         fi
     fi
 
@@ -867,8 +874,12 @@ start_service() {
 
 perform_install() {
     validate_install_request
-    guard_conflicts
     detect_current_state
+    if [ "$CURRENT_STATE" = "fresh" ]; then
+        guard_conflicts
+    else
+        guard_conflicts 1
+    fi
     require_reconfigure_confirmation
     TMP_DIR=$(mktemp -d)
     ensure_dirs
@@ -891,13 +902,13 @@ perform_install() {
 }
 
 perform_upgrade() {
-    guard_conflicts
     detect_current_state
     if [ "$CURRENT_STATE" = "fresh" ]; then
         log_warn "No existing install found; falling back to install"
         perform_install
         return
     fi
+    guard_conflicts 1
     TMP_DIR=$(mktemp -d)
     ensure_dirs
     stage_binary
