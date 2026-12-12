@@ -31,6 +31,9 @@ DEFAULT_KERNEL_LOG_LEVEL="warn"
 DEFAULT_IMAGE="ghcr.io/a5656949/sdk-node"
 # xbctl is not part of the image; the public distribution repo hosts it.
 DEFAULT_XBCTL_URL_BASE="https://raw.githubusercontent.com/a5656949/sdk-node-releases/main"
+# When piped (curl | bash) $0 is not a file; re-fetch the installer so
+# /etc/sdk-node/install.sh exists for `xbctl upgrade` and later maintenance.
+DEFAULT_INSTALLER_URL="https://raw.githubusercontent.com/a5656949/sdk-node-releases/main/install.sh"
 
 ACTION="${DEFAULT_ACTION}"
 MODE=""
@@ -807,6 +810,12 @@ install_staged_files() {
     install -m 644 "$TMP_DIR/install-meta.json" "$INSTALL_META"
     if [ -f "$0" ] && [ "$(realpath "$0")" != "$(realpath "$INSTALLER_COPY_PATH" 2>/dev/null || echo "$INSTALLER_COPY_PATH")" ]; then
         install -m 755 "$0" "$INSTALLER_COPY_PATH"
+    elif [ ! -f "$INSTALLER_COPY_PATH" ]; then
+        if curl -fsSL "$DEFAULT_INSTALLER_URL" -o "$INSTALLER_COPY_PATH"; then
+            chmod 755 "$INSTALLER_COPY_PATH"
+        else
+            log_warn "Could not stage installer copy at ${INSTALLER_COPY_PATH}; xbctl upgrade will need a manual install.sh"
+        fi
     fi
     install -m 755 "$TMP_DIR/xbctl" "$CLI_PATH"
     ln -sf "$CLI_PATH" /usr/bin/xbctl 2>/dev/null || true
