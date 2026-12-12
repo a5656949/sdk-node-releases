@@ -817,11 +817,19 @@ install_staged_files() {
     install -m 644 "$TMP_DIR/install-meta.json" "$INSTALL_META"
     if [ -f "$0" ] && [ "$(realpath "$0")" != "$(realpath "$INSTALLER_COPY_PATH" 2>/dev/null || echo "$INSTALLER_COPY_PATH")" ]; then
         install -m 755 "$0" "$INSTALLER_COPY_PATH"
-    elif [ ! -f "$INSTALLER_COPY_PATH" ]; then
-        if curl -fsSL "$DEFAULT_INSTALLER_URL" -o "$INSTALLER_COPY_PATH"; then
-            chmod 755 "$INSTALLER_COPY_PATH"
+    else
+        # Pipe mode (curl | bash): always refresh the copy so upgrades run the
+        # same installer version that performed the install.
+        if curl -fsSL "$DEFAULT_INSTALLER_URL" -o "${INSTALLER_COPY_PATH}.new"; then
+            chmod 755 "${INSTALLER_COPY_PATH}.new"
+            mv -f "${INSTALLER_COPY_PATH}.new" "$INSTALLER_COPY_PATH"
         else
-            log_warn "Could not stage installer copy at ${INSTALLER_COPY_PATH}; xbctl upgrade will need a manual install.sh"
+            rm -f "${INSTALLER_COPY_PATH}.new"
+            if [ -f "$INSTALLER_COPY_PATH" ]; then
+                log_warn "Could not refresh installer copy at ${INSTALLER_COPY_PATH}; keeping existing copy"
+            else
+                log_warn "Could not stage installer copy at ${INSTALLER_COPY_PATH}; xbctl upgrade will need a manual install.sh"
+            fi
         fi
     fi
     install -m 755 "$TMP_DIR/xbctl" "$CLI_PATH"
